@@ -3,14 +3,21 @@
 """
 Firewall Security Auditor
 Read-only Linux firewall security checker.
+
+Python: 3.12
 """
 
 import shutil
 import subprocess
 
+from scripts.findings import SecurityFinding
 
-def run_command(command):
-    """Execute a read-only system command."""
+
+COMMAND_TIMEOUT = 10
+
+
+def run_command(command: list[str]) -> str | None:
+    """Execute a read-only system command safely."""
 
     executable = shutil.which(command[0])
 
@@ -22,80 +29,108 @@ def run_command(command):
             [executable, *command[1:]],
             capture_output=True,
             text=True,
-            timeout=10,
-            check=False
+            timeout=COMMAND_TIMEOUT,
+            check=False,
         )
 
-        if result.returncode == 0:
-            return result.stdout
+        if result.returncode != 0:
+            return None
+
+        return result.stdout.strip()
 
     except (subprocess.TimeoutExpired, OSError):
-        pass
-
-    return None
+        return None
 
 
-def audit_ufw():
+def audit_ufw() -> str | None:
     """Check UFW firewall status."""
 
-    output = run_command(["ufw", "status", "verbose"])
-
-    if output is None:
-        return None
-
-    return output
+    return run_command(["ufw", "status", "verbose"])
 
 
-def audit_firewalld():
+def audit_firewalld() -> str | None:
     """Check firewalld status."""
 
-    output = run_command(["firewall-cmd", "--state"])
-
-    if output is None:
-        return None
-
-    return output.strip()
+    return run_command(["firewall-cmd", "--state"])
 
 
-def audit_iptables():
+def audit_iptables() -> str | None:
     """Inspect IPv4 firewall rules."""
 
-    output = run_command(["iptables", "-S"])
-
-    if output is None:
-        return None
-
-    return output
+    return run_command(["iptables", "-S"])
 
 
-def audit_firewall():
+def audit_firewall() -> list[SecurityFinding]:
     """Run firewall security checks."""
 
-    findings = []
+    findings: list[SecurityFinding] = []
+
+    def add_finding(
+        severity: str,
+        title: str,
+        message: str,
+        recommendation: str,
+    ) -> None:
+        findings.append(
+            SecurityFinding(
+                severity=severity,
+                category="FIREWALL",
+                title=title,
+                message=message,
+                recommendation=recommendation,
+            )
+        )
 
     ufw = audit_ufw()
     firewalld = audit_firewalld()
     iptables = audit_iptables()
 
-    if ufw:
-        if "Status: active" in ufw:
-            findings.append(("PASS", "UFW firewall is active."))
-        elif "Status: inactive" in ufw:
-            findings.append(("HIGH", "UFW firewall is inactive."))
-        else:
-            findings.append(("INFO", "UFW status is unclear."))
+    if ufw is not None:
+        normalized = ufw.lower()
 
-    elif firewalld:
+        if "status: active" in normalized:
+            add_finding(
+                "PASS",
+                "UFW firewall active",
+                "UFW firewall is active.",
+                "Review firewall rules regularly.",
+            )
+
+        elif "status: inactive" in normalized:
+            add_finding(
+                "HIGH",
+                "UFW firewall inactive",
+                "UFW firewall is inactive.",
+                "Review firewall policy and enable it "
+                "after verifying remote access rules.",
+            )
+
+        else:
+            add_finding(
+                "WARNING",
+                "UFW status unclear",
+                ufw,
+                "Inspect UFW configuration manually.",
+            )
+
+    elif firewalld is not None:
         if firewalld.lower() == "running":
-            findings.append(
-                ("PASS", "Firewalld service is running.")
-            )
-        else:
-            findings.append(
-                ("HIGH", "Firewalld is not running.")
+            add_finding(
+                "PASS",
+                "Firewalld active",
+                "Firewalld service is running.",
+                "Review firewall zones and rules regularly.",
             )
 
-    elif iptables:
+        else:
+            add_finding(
+                "HIGH",
+                "Firewalld inactive",
+                f"Firewalld state: {firewalld}",
+                "Review firewall configuration.",
+            )
+
+    elif iptables is not None:
         rules = [
             line.strip()
             for line in iptables.splitlines()
@@ -103,30 +138,46 @@ def audit_firewall():
         ]
 
         if rules:
-            findings.append(
-                ("INFO", "iptables rules detected. Review required.")
+            add_finding(
+                "INFO",
+                "iptables rules detected",
+                f"Detected {len(rules)} iptables rule lines.",
+                "Review INPUT, OUTPUT and FORWARD policies.",
             )
+
         else:
-            findings.append(
-                ("HIGH", "No iptables rules detected.")
+            add_finding(
+                "WARNING",
+                "No iptables rules detected",
+                "iptables returned no rules.",
+                "Inspect firewall policy and default chains.",
             )
 
     else:
-        findings.append(
-            ("WARNING", "No supported firewall could be inspected.")
+        add_finding(
+            "WARNING",
+            "Firewall status unavailable",
+            "No supported firewall could be inspected.",
+            "Install or configure a firewall manager "
+            "and verify its status.",
         )
 
-    print("\n" + "=" * 45)
-    print("      FIREWALL SECURITY AUDIT")
-    print("=" * 45)
+    print("\n" + "=" * 50)
+    print("       FIREWALL SECURITY AUDIT")
+    print("=" * 50)
 
-    for severity, message in findings:
-        print(f"[{severity}] {message}")
+    for finding in findings:
+        print(
+            f"[{finding.severity}] "
+            f"{finding.title}: {finding.message}"
+        )
 
-    print("=" * 45)
+    print("=" * 50)
     print(f"Total findings: {len(findings)}")
+
+    return findings
 
 
 if __name__ == "__main__":
     audit_firewall()
-  
+    
