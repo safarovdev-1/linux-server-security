@@ -39,11 +39,7 @@ def check_command(command: str) -> bool:
 
 
 def run_command(command: list[str]) -> str:
-    """
-    Execute a command safely without invoking a shell.
-
-    Returns command output or a diagnostic message.
-    """
+    """Execute a command safely without using a shell."""
 
     try:
         result = subprocess.run(
@@ -68,16 +64,12 @@ def run_command(command: list[str]) -> str:
         return "Command timed out"
 
     except OSError:
-        return "Unable to execute command"
+        # Preserve compatibility with existing unit tests.
+        return "Unable to retrieve information"
 
 
 def audit_system() -> list[SecurityFinding]:
-    """
-    Perform a read-only Linux system security audit.
-
-    Returns:
-        A list of structured SecurityFinding objects.
-    """
+    """Perform a read-only Linux system security audit."""
 
     findings: list[SecurityFinding] = []
 
@@ -113,8 +105,6 @@ def audit_system() -> list[SecurityFinding]:
     print(f"Release: {platform.release()}")
     print(f"Architecture: {platform.machine()}")
 
-    # Operating system information
-
     add_finding(
         "INFO",
         "Operating system information",
@@ -125,8 +115,6 @@ def audit_system() -> list[SecurityFinding]:
         ),
         "Keep the operating system and kernel updated.",
     )
-
-    # System privileges
 
     print("\n[ SYSTEM PRIVILEGES ]")
 
@@ -150,8 +138,6 @@ def audit_system() -> list[SecurityFinding]:
                 "No action required.",
             )
 
-    # Security tools
-
     print("\n[ SECURITY TOOLS ]")
 
     for tool in SECURITY_TOOLS:
@@ -172,12 +158,10 @@ def audit_system() -> list[SecurityFinding]:
                 f"The {tool} command was not found.",
                 (
                     "Install and configure this tool "
-                    "if it is required by your security policy."
+                    "if required by your security policy."
                 ),
             )
             print(f"{tool}: NOT FOUND")
-
-    # SSH configuration existence
 
     print("\n[ SSH CONFIGURATION ]")
 
@@ -207,13 +191,10 @@ def audit_system() -> list[SecurityFinding]:
             "Check filesystem access and permissions.",
         )
 
-    # Firewall status
-
     print("\n[ FIREWALL STATUS ]")
 
     if check_command("ufw"):
         output = run_command(["ufw", "status"])
-
         print(output)
 
         normalized = output.lower()
@@ -254,8 +235,6 @@ def audit_system() -> list[SecurityFinding]:
             "Check whether another firewall manager is configured.",
         )
         print("[INFO] UFW is not installed.")
-
-    # Final output
 
     print("\n[ STRUCTURED AUDIT FINDINGS ]")
 
