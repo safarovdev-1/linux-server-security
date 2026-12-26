@@ -4,7 +4,7 @@
 Linux Server Security Auditor
 Main Controller
 
-Version: 1.0.0
+Version: 1.1.0
 """
 
 import re
@@ -19,9 +19,11 @@ from scripts.security_score import (
 )
 
 from scripts.json_report import generate_json_report
+from scripts.html_report import generate_html_report
 
 
 BASE_DIR = Path(__file__).resolve().parent
+REPORT_DIR = BASE_DIR.parent / "reports"
 
 AUDITORS = [
     ("SYSTEM", "system_audit.py"),
@@ -46,7 +48,7 @@ def run_auditor(name, filename):
 
     if not script.is_file():
         print(f"[WARNING] Auditor not found: {filename}")
-        return []
+        return [("WARNING", f"{name} auditor is missing.")]
 
     try:
         result = subprocess.run(
@@ -61,7 +63,7 @@ def run_auditor(name, filename):
             print(result.stdout)
 
         if result.stderr:
-            print("[INFO] Auditor diagnostic output:")
+            print("[DIAGNOSTIC]")
             print(result.stderr)
 
         findings = []
@@ -70,50 +72,38 @@ def run_auditor(name, filename):
             match = SEVERITY_PATTERN.match(line.strip())
 
             if match:
-                severity = match.group(1).upper()
-                message = match.group(2).strip()
-
-                findings.append((severity, message))
+                findings.append((
+                    match.group(1).upper(),
+                    match.group(2).strip()
+                ))
 
         if result.returncode != 0:
             findings.append((
                 "WARNING",
-                f"{name} auditor exited with code "
-                f"{result.returncode}."
+                f"{name} auditor exited with code {result.returncode}."
             ))
 
         if not findings:
             findings.append((
                 "INFO",
-                f"{name} auditor produced no parseable findings. "
-                "Manual review required."
+                f"{name} auditor produced no parseable findings."
             ))
 
         return findings
 
     except subprocess.TimeoutExpired:
-        print(f"[WARNING] {name} auditor timed out.")
-
-        return [(
-            "WARNING",
-            f"{name} auditor timed out."
-        )]
+        return [("WARNING", f"{name} auditor timed out.")]
 
     except OSError as error:
-        print(f"[ERROR] Could not run {name}: {error}")
-
-        return [(
-            "WARNING",
-            f"{name} execution failed: {error}"
-        )]
+        return [("WARNING", f"{name} execution failed: {error}")]
 
 
 def main():
-    """Run all security audits and generate reports."""
+    """Run all auditors and generate reports."""
 
     print("\n" + "=" * 50)
     print("       LINUX SERVER SECURITY AUDITOR")
-    print("                 VERSION 1.0.0")
+    print("                 VERSION 1.1.0")
     print("=" * 50)
 
     all_findings = []
@@ -132,23 +122,40 @@ def main():
     display_security_score(all_findings)
 
     print(f"\nTotal findings: {len(all_findings)}")
+    print(f"Security rating: {rating}")
 
-    report_created = generate_json_report(
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
+
+    json_success = generate_json_report(
         findings=all_findings,
         score=score,
         rating=rating,
-        output_path="reports/security_report.json"
+        output_path=str(REPORT_DIR / "security_report.json")
     )
 
-    if report_created:
+    html_success = generate_html_report(
+        findings=all_findings,
+        score=score,
+        rating=rating,
+        output_path=str(REPORT_DIR / "security_dashboard.html")
+    )
+
+    print("\n" + "=" * 50)
+    print("             REPORT STATUS")
+    print("=" * 50)
+
+    print(f"[{'SUCCESS' if json_success else 'ERROR'}] JSON Report")
+    print(f"[{'SUCCESS' if html_success else 'ERROR'}] HTML Dashboard")
+
+    if json_success and html_success:
         print("\n[SUCCESS] Security audit completed.")
-        print("[SUCCESS] JSON report generated.")
+        print("[SUCCESS] All reports generated.")
     else:
-        print("\n[ERROR] Could not generate JSON report.")
+        print("\n[WARNING] Some reports could not be generated.")
 
     print("=" * 50)
 
-    return 0 if report_created else 1
+    return 0 if json_success and html_success else 1
 
 
 if __name__ == "__main__":
